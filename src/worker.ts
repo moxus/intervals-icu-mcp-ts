@@ -23,9 +23,7 @@ export default {
       );
     }
 
-    // Type assertion needed: our McpServer and agents' bundled McpServer have
-    // identical APIs but separate type declarations due to different SDK versions.
     const server = createMcpServer(credentials.athleteId, credentials.apiKey);
-    return createMcpHandler(server as any, { corsOptions })(request, env, ctx);
+    return createMcpHandler(server, { corsOptions })(request, env, ctx);
   },
 };
