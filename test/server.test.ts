@@ -58,6 +58,26 @@ describe('MCP server', () => {
     expect(api.workouts).toEqual([{ ...workout, id: expect.any(Number) }]);
   });
 
+  it('should not write anymore after the client has cancelled the call', async () => {
+    api.stalled = true;
+    const event = { id: 1, start_date_local: '2026-07-03T09:00:00', name: 'Old' };
+    api.events.set(1, event);
+    const cancel = new AbortController();
+    const call = client.callTool(
+      { name: 'update_event', arguments: { id: 1, name: 'New' } },
+      undefined,
+      {
+        signal: cancel.signal,
+      },
+    );
+    await vi.waitFor(() => expect(api.waiting).toBe(1));
+    cancel.abort();
+    await expect(call).rejects.toThrow();
+    await vi.waitFor(() => expect(api.waiting).toBe(0));
+    api.stalled = false;
+    expect(api.events.get(1)).toEqual(event);
+  });
+
   // Calls that 1.0.11 accepted, although it did not use every field
   describe.each([
     ['create_event', { start_date_local: '2026-07-03T09:00:00' }],

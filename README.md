@@ -145,6 +145,6 @@ Consult the documentation of the specific agent you are using for the exact conf
 - `list_workouts`: Get workouts from the library.
 - `create_workout`: Create a workout in the library.
 - `list_events`: Get calendar events.
-- `create_event`: Create an event (workout, note, etc.) on the calendar.
+- `create_event`: Create an event (workout, note, etc.) on the calendar. With an `idempotency_key`, repeating a call does not create the event twice.
 - `update_event`: Update an existing event.
 - `delete_future_event`: Delete an event.

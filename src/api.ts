@@ -12,49 +12,76 @@ import {
 import { z } from 'zod';
 
 const API_BASE_URL = 'https://intervals.icu/api/v1';
+// MCP clients based on the TypeScript SDK give up after 60 seconds by default
+const REQUEST_TIMEOUT_MS = 60_000;
 
 export class IntervalsClient {
   private baseUrl: string;
   private athleteId: string;
   private authHeader: string;
 
-  constructor(athleteId: string, apiKey: string) {
+  /** `signal` cancels all requests of this client. */
+  constructor(
+    athleteId: string,
+    apiKey: string,
+    private signal?: AbortSignal,
+  ) {
     this.baseUrl = API_BASE_URL;
-    this.athleteId = athleteId;
+    this.athleteId = encodeURIComponent(athleteId);
     this.authHeader = 'Basic ' + btoa(`API_KEY:${apiKey}`);
   }
 
   // --- Helper to make requests ---
   private async request(path: string, options: RequestInit = {}): Promise<any> {
-    const url = `${this.baseUrl}${path}`;
-    const response = await fetch(url, {
-      ...options,
-      headers: {
-        Authorization: this.authHeader,
-        'Content-Type': 'application/json',
-        ...options.headers,
-      },
-    });
+    const { ok, status, statusText, text } = await this.send(path, options);
 
-    if (!response.ok) {
-      let message = response.statusText;
+    if (!ok) {
+      let message = statusText;
       try {
-        const body = await response.json();
+        const body = JSON.parse(text);
         if (body && typeof body === 'object' && 'error' in body) {
-          message = (body as any).error;
+          message = body.error;
         }
       } catch {
         // ignore JSON parse errors
       }
-      throw new Error(`Intervals.icu API Error: ${response.status} - ${message}`);
+      throw new Error(`Intervals.icu API Error: ${status} - ${message}`);
     }
 
     // DELETE responses may have no body
-    if (response.status === 204) {
-      return undefined;
-    }
+    return text ? JSON.parse(text) : undefined;
+  }
 
-    return response.json();
+  /** Sends a request and reads the whole answer, unless it is cancelled or takes too long. */
+  private async send(path: string, options: RequestInit) {
+    this.signal?.throwIfAborted();
+    // AbortSignal.any() would need Node 20.3
+    const controller = new AbortController();
+    const cancel = () => controller.abort(this.signal?.reason);
+    this.signal?.addEventListener('abort', cancel);
+    const timer = setTimeout(
+      () => controller.abort(new Error(`No answer within ${REQUEST_TIMEOUT_MS / 1000} seconds`)),
+      REQUEST_TIMEOUT_MS,
+    );
+
+    try {
+      const response = await fetch(`${this.baseUrl}${path}`, {
+        ...options,
+        headers: { Authorization: this.authHeader, 'Content-Type': 'application/json' },
+        signal: controller.signal,
+      });
+      const { ok, status, statusText } = response;
+      return { ok, status, statusText, text: await response.text() };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      const hint = options.method
+        ? ' The change may have been saved anyway: check the current data before trying again.'
+        : '';
+      throw new Error(`Intervals.icu request failed: ${reason}.${hint}`, { cause: error });
+    } finally {
+      clearTimeout(timer);
+      this.signal?.removeEventListener('abort', cancel);
+    }
   }
 
   private async get(path: string, params?: Record<string, string>): Promise<any> {
@@ -97,7 +124,7 @@ export class IntervalsClient {
   }
 
   async getActivity(activityId: string) {
-    const data = await this.get(`/activity/${activityId}`);
+    const data = await this.get(`/activity/${encodeURIComponent(activityId)}`);
     return ActivitySchema.parse(data);
   }
 
@@ -142,12 +169,18 @@ export class IntervalsClient {
     return time === '00:00:00' ? day < now.slice(0, 10) : startDateLocal < now;
   }
 
-  async createEvent(event: z.infer<typeof CreateEventSchema>) {
+  async createEvent({ idempotency_key, ...event }: z.infer<typeof CreateEventSchema>) {
     if (await this.isPast(event.start_date_local)) {
       throw new Error('Cannot create events in the past.');
     }
 
-    const data = await this.post(`/athlete/${this.athleteId}/events`, event);
+    const path = `/athlete/${this.athleteId}/events`;
+    if (!idempotency_key) return EventSchema.parse(await this.post(path, event));
+
+    // The date is part of the uid, so a key that is reused for another day cannot replace
+    // an earlier event.
+    const uid = `intervals-mcp-${event.start_date_local}-${idempotency_key}`;
+    const data = await this.post(`${path}?upsertOnUid=true`, { ...event, uid });
     return EventSchema.parse(data);
   }
 

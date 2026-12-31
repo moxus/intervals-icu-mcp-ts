@@ -124,6 +124,39 @@ describe('IntervalsClient', () => {
       );
     });
 
+    it('should treat an activity ID as one path segment', async () => {
+      await expect(client.getActivity(`../athlete/${ATHLETE_ID}`)).rejects.toThrow('404');
+      api.activities = [{ id: 'a/b', start_date_local: '2023-01-01T10:00:00' }];
+      await expect(client.getActivity('a/b')).resolves.toMatchObject({ id: 'a/b' });
+    });
+
+    it('should not create an event twice when a call is repeated with its key', async () => {
+      const event = { start_date_local: '2026-07-03T09:00:00', name: 'Ride' };
+      const first = await client.createEvent({ ...event, idempotency_key: 'k' });
+      const again = await client.createEvent({ ...event, idempotency_key: 'k' });
+      expect(again.id).toBe(first.id);
+      expect(api.events.size).toBe(1);
+      // Without a key or on another day it is a new event
+      await client.createEvent(event);
+      await client.createEvent({
+        ...event,
+        start_date_local: '2026-07-04T09:00:00',
+        idempotency_key: 'k',
+      });
+      expect(api.events.size).toBe(3);
+    });
+
+    it('should give up when there is no answer and say that a write may be saved', async () => {
+      vi.useFakeTimers({ now: new Date('2026-07-01T12:30:00Z') });
+      api.stalled = true;
+      const read = expect(client.getWorkouts()).rejects.toThrow(/No answer within 60 seconds\.$/);
+      const write = expect(client.createWorkout({ name: 'x' })).rejects.toThrow(
+        'may have been saved',
+      );
+      await vi.advanceTimersByTimeAsync(60_000);
+      await Promise.all([read, write]);
+    });
+
     it('should create a workout in the library', async () => {
       const workout = { name: 'Intervals', description: '- 15m Z2', type: 'Ride' };
       await expect(client.createWorkout(workout)).resolves.toMatchObject(workout);

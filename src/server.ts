@@ -28,7 +28,9 @@ export function createMcpServer(athleteId: string, apiKey: string): McpServer {
     version: packageJson.version,
   });
 
-  const client = new IntervalsClient(athleteId, apiKey);
+  // One client per call, so that a cancelled call also stops its requests
+  const clientFor = ({ signal }: { signal: AbortSignal }) =>
+    new IntervalsClient(athleteId, apiKey, signal);
 
   // --- Tools ---
 
@@ -36,8 +38,8 @@ export function createMcpServer(athleteId: string, apiKey: string): McpServer {
     'get_athlete_profile',
     'Get the profile of the configured athlete.',
     {}, // No args
-    async () => {
-      const profile = await client.getAthleteProfile();
+    async (_args, extra) => {
+      const profile = await clientFor(extra).getAthleteProfile();
       return {
         content: [{ type: 'text', text: JSON.stringify(removeNulls(profile), null, 2) }],
       };
@@ -47,10 +49,10 @@ export function createMcpServer(athleteId: string, apiKey: string): McpServer {
   // The summary view saves tokens; get_activity returns the full details
   server.tool(
     'list_activities',
-    'List activity summaries for a date range. Returns ONLY compact identification data (id, date, name, type, distance, moving_time, elevation, heart rate, speed, training load, fitness/fatigue, calories, source). To analyze an activity in depth, you MUST call get_activity — it returns 100+ fields including power, cadence, zones, weather, performance metrics, intervals, and more.',
+    'List activity summaries for a date range. Returns ONLY compact identification data (id, date, name, type, distance, moving_time, elevation, heart rate, speed, training load, fitness/fatigue, calories, source). A "_note" says why the data of an activity is missing. To analyze an activity in depth, you MUST call get_activity — it returns 100+ fields including power, cadence, zones, weather, performance metrics, intervals, and more.',
     DateRangeSchema.shape,
-    async ({ oldest, newest }) => {
-      const activities = await client.getActivitiesSummary(oldest, newest);
+    async ({ oldest, newest }, extra) => {
+      const activities = await clientFor(extra).getActivitiesSummary(oldest, newest);
       return {
         content: [{ type: 'text', text: JSON.stringify(removeNulls(activities), null, 2) }],
       };
@@ -63,8 +65,8 @@ export function createMcpServer(athleteId: string, apiKey: string): McpServer {
     {
       id: z.string().describe('The Activity ID'),
     },
-    async ({ id }) => {
-      const activity = await client.getActivity(id);
+    async ({ id }, extra) => {
+      const activity = await clientFor(extra).getActivity(id);
       return {
         content: [{ type: 'text', text: JSON.stringify(removeNulls(activity), null, 2) }],
       };
@@ -75,30 +77,36 @@ export function createMcpServer(athleteId: string, apiKey: string): McpServer {
     'list_wellness',
     'List wellness data (sleep, fatigue, etc.) for the athlete within a date range.',
     DateRangeSchema.shape,
-    async ({ oldest, newest }) => {
-      const wellness = await client.getWellness(oldest, newest);
+    async ({ oldest, newest }, extra) => {
+      const wellness = await clientFor(extra).getWellness(oldest, newest);
       return {
         content: [{ type: 'text', text: JSON.stringify(removeNulls(wellness), null, 2) }],
       };
     },
   );
 
-  server.tool('list_workouts', "List all workouts in the athlete's library.", {}, async () => {
-    const workouts = await client.getWorkouts();
-    return {
-      content: [{ type: 'text', text: JSON.stringify(removeNulls(workouts), null, 2) }],
-    };
-  });
+  server.tool(
+    'list_workouts',
+    "List all workouts in the athlete's library.",
+    {},
+    async (_args, extra) => {
+      const workouts = await clientFor(extra).getWorkouts();
+      return {
+        content: [{ type: 'text', text: JSON.stringify(removeNulls(workouts), null, 2) }],
+      };
+    },
+  );
 
   server.registerTool(
     'create_workout',
     {
-      description: 'Create a new workout in the library.',
+      description:
+        'Create a new workout in the library. If a call failed or timed out, check list_workouts before repeating it: the workout may exist already.',
       inputSchema: CreateWorkoutSchema.passthrough(),
     },
-    async (args) => {
+    async (args, extra) => {
       const input = CreateWorkoutSchema.parse(args);
-      const workout = await client.createWorkout(input);
+      const workout = await clientFor(extra).createWorkout(input);
       return {
         content: [
           { type: 'text', text: JSON.stringify(removeNulls(workout), null, 2) },
@@ -112,8 +120,8 @@ export function createMcpServer(athleteId: string, apiKey: string): McpServer {
     'list_events',
     'List calendar events (planned workouts, notes, races, etc.) within a date range. Returns event details including workout descriptions/steps.',
     DateRangeSchema.shape,
-    async ({ oldest, newest }) => {
-      const events = await client.getEvents(oldest, newest);
+    async ({ oldest, newest }, extra) => {
+      const events = await clientFor(extra).getEvents(oldest, newest);
       return {
         content: [{ type: 'text', text: JSON.stringify(removeNulls(events), null, 2) }],
       };
@@ -127,9 +135,9 @@ export function createMcpServer(athleteId: string, apiKey: string): McpServer {
         'Create a new event on the calendar (must be in the future, or today at 00:00:00 for no time of day).',
       inputSchema: CreateEventSchema.passthrough(),
     },
-    async (args) => {
+    async (args, extra) => {
       const input = CreateEventSchema.parse(args);
-      const event = await client.createEvent(input);
+      const event = await clientFor(extra).createEvent(input);
       return {
         content: [
           { type: 'text', text: JSON.stringify(removeNulls(event), null, 2) },
@@ -146,10 +154,10 @@ export function createMcpServer(athleteId: string, apiKey: string): McpServer {
         "Update a future event on the calendar, or one of today's without a time of day (00:00:00).",
       inputSchema: UpdateEventInputSchema.passthrough(),
     },
-    async (args) => {
+    async (args, extra) => {
       const input = UpdateEventInputSchema.parse(args);
       const { id, ...updateData } = input;
-      const event = await client.updateEvent(id, updateData);
+      const event = await clientFor(extra).updateEvent(id, updateData);
       return {
         content: [
           { type: 'text', text: JSON.stringify(removeNulls(event), null, 2) },
@@ -165,8 +173,8 @@ export function createMcpServer(athleteId: string, apiKey: string): McpServer {
     {
       id: z.number().int().describe('Event ID'),
     },
-    async ({ id }) => {
-      const result = await client.deleteEvent(id);
+    async ({ id }, extra) => {
+      const result = await clientFor(extra).deleteEvent(id);
       return {
         content: [{ type: 'text', text: JSON.stringify(removeNulls(result), null, 2) }],
       };

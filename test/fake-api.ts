@@ -15,12 +15,24 @@ export class FakeIntervalsApi {
   workouts: Json[] = [];
   activities: Json[] = [];
   wellness: Json[] = [];
+  /** When set, requests get no answer until they are cancelled. */
+  stalled = false;
+  waiting = 0;
   private nextId = 100;
 
   install() {
-    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
-      this.handle(new Request(url, init)),
-    );
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (this.stalled) {
+        this.waiting++;
+        await new Promise((_, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            this.waiting--;
+            reject(init.signal!.reason);
+          });
+        });
+      }
+      return this.handle(new Request(url, init));
+    });
   }
 
   private async handle(request: Request): Promise<Response> {
@@ -56,13 +68,18 @@ export class FakeIntervalsApi {
       case `GET ${athlete}/events`:
         return Response.json([...this.events.values()].filter((e) => inRange(e.start_date_local)));
       case `POST ${athlete}/events`: {
-        const event = { ...body, id: this.nextId++ };
+        const existing =
+          url.searchParams.get('upsertOnUid') === 'true' &&
+          [...this.events.values()].find((e) => e.uid === body.uid);
+        const event = { ...body, id: existing ? Number(existing.id) : this.nextId++ };
         this.events.set(event.id, event);
         return Response.json(event);
       }
     }
 
-    const activity = this.activities.find((a) => route === `GET /activity/${a.id}`);
+    const activity = this.activities.find(
+      (a) => route === `GET /activity/${encodeURIComponent(String(a.id))}`,
+    );
     if (activity) return Response.json(activity);
 
     const id = Number(path.match(/\/events\/(\d+)$/)?.[1]);

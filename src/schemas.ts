@@ -338,10 +338,16 @@ export const CreateEventSchema = z.object({
   indoor: addedField(z.boolean()),
   not_on_fitness_chart: addedField(z.boolean()),
   show_as_note: addedField(z.boolean()),
+  idempotency_key: addedField(
+    z.string().min(1),
+    'Any unique text for this event. When repeating a call that failed or timed out, send the same key and start date: the event is then not created twice.',
+  ),
 });
 
-export const UpdateEventSchema = CreateEventSchema.partial().extend({
-  type: addedField(z.string(), 'Sport type (Ride, Run, etc.)'),
+export const UpdateEventSchema = CreateEventSchema.omit({ idempotency_key: true })
+  .partial()
+  .extend({
+    type: addedField(z.string(), 'Sport type (Ride, Run, etc.)'),
   });
 
 export const CreateWorkoutSchema = z.object({
