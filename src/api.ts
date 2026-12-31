@@ -127,15 +127,19 @@ export class IntervalsClient {
   /**
    * `start_date_local` is in the athlete's time zone, which may differ from the host's.
    * An event that is still ahead by the host's clock is accepted without asking for the profile.
+   * Midnight means "no time of day" (planned workouts are stored that way), so such an event
+   * counts as past only once its day is over.
    */
   private async isPast(startDateLocal: string): Promise<boolean> {
     if (!(new Date(startDateLocal) < new Date())) return false;
 
     const { timezone } = await this.getAthleteProfile();
-    if (!timezone) return true;
     // The Swedish locale formats as "YYYY-MM-DD HH:mm:ss"
-    const now = new Date().toLocaleString('sv-SE', { timeZone: timezone }).replace(' ', 'T');
-    return startDateLocal < now;
+    const now = new Date()
+      .toLocaleString('sv-SE', { timeZone: timezone || undefined })
+      .replace(' ', 'T');
+    const [day, time] = startDateLocal.split('T');
+    return time === '00:00:00' ? day < now.slice(0, 10) : startDateLocal < now;
   }
 
   async createEvent(event: z.infer<typeof CreateEventSchema>) {

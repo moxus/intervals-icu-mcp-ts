@@ -123,7 +123,8 @@ export function createMcpServer(athleteId: string, apiKey: string): McpServer {
   server.registerTool(
     'create_event',
     {
-      description: 'Create a new event on the calendar (must be in the future).',
+      description:
+        'Create a new event on the calendar (must be in the future, or today at 00:00:00 for no time of day).',
       inputSchema: CreateEventSchema.passthrough(),
     },
     async (args) => {
@@ -141,7 +142,8 @@ export function createMcpServer(athleteId: string, apiKey: string): McpServer {
   server.registerTool(
     'update_event',
     {
-      description: 'Update a future event on the calendar.',
+      description:
+        "Update a future event on the calendar, or one of today's without a time of day (00:00:00).",
       inputSchema: UpdateEventInputSchema.passthrough(),
     },
     async (args) => {
@@ -159,7 +161,7 @@ export function createMcpServer(athleteId: string, apiKey: string): McpServer {
 
   server.tool(
     'delete_future_event',
-    'Delete a future event from the calendar.',
+    "Delete a future event from the calendar, or one of today's without a time of day (00:00:00).",
     {
       id: z.number().int().describe('Event ID'),
     },

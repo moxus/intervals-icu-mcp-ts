@@ -82,7 +82,11 @@ describe('IntervalsClient', () => {
 
     it.each([
       ['America/Los_Angeles', '2026-07-01T05:00:00'],
-      [null, '2026-07-01T00:00:00'],
+      ['America/Los_Angeles', '2026-06-30T00:00:00'],
+      // Already July 2 for the athlete
+      ['Pacific/Kiritimati', '2026-07-01T00:00:00'],
+      [null, '2026-06-30T00:00:00'],
+      [null, '2026-06-30T09:00:00'],
     ])('should reject events that have passed (%s)', async (timezone, start_date_local) => {
       api.timezone = timezone;
       api.events.set(1, { id: 1, start_date_local });
@@ -91,6 +95,18 @@ describe('IntervalsClient', () => {
       await expect(client.deleteEvent(1)).rejects.toThrow('past');
       expect([...api.events.values()]).toEqual([{ id: 1, start_date_local }]);
     });
+
+    it.each(['Europe/Vienna', 'America/Los_Angeles', null])(
+      "should accept today's events without a time of day (%s)",
+      async (timezone) => {
+        api.timezone = timezone;
+        const { id } = await client.createEvent({ start_date_local: '2026-07-01T00:00:00' });
+        await client.updateEvent(id!, { name: 'Shorter' });
+        expect(api.events.get(id!)).toMatchObject({ name: 'Shorter' });
+        await client.deleteEvent(id!);
+        expect(api.events.size).toBe(0);
+      },
+    );
 
     it('should not need the athlete profile for events that are clearly ahead', async () => {
       api.timezone = null;
