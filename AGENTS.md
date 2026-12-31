@@ -9,7 +9,7 @@ This project is an **MCP (Model Context Protocol) Server** for **Intervals.icu**
 - **Language**: TypeScript (Node.js)
 - **Framework**: `@modelcontextprotocol/sdk`
 - **CLI**: `commander`
-- **Build**: `tsup` (bundles for distribution)
+- **Build**: `tsup` (bundles the source, not the dependencies)
 - **Test**: `vitest`
 - **Formatting**: `prettier`
 
@@ -17,9 +17,11 @@ This project is an **MCP (Model Context Protocol) Server** for **Intervals.icu**
 
 - `src/`: Source code
   - `index.ts`: Entry point, CLI setup.
-  - `server.ts`: MCP server setup (tools, resources).
+  - `server.ts`: MCP server setup (tools).
   - `api.ts`: Intervals.icu API client.
-  - `schemas.ts`: Zod schemas for API validation.
+  - `schemas.ts`: Zod schemas for API responses and tool inputs.
+  - `worker.ts`: Cloudflare Worker entry point.
+  - `credentials.ts`: Reads the Worker credentials from a request.
 - `test/`: Integration and unit tests.
 - `.github/workflows/`: CI/CD workflows.
 
@@ -28,23 +30,23 @@ This project is an **MCP (Model Context Protocol) Server** for **Intervals.icu**
 ### Build
 
 ```bash
-npm run build
+pnpm run build
 ```
 
-Uses `tsup` to bundle the code into `dist/`. Injects the version number from `package.json`.
+Uses `tsup` to bundle the code into `dist/`. Dependencies stay external.
 
 ### Test
 
 ```bash
-npm test
+pnpm test
 ```
 
-Runs tests using `vitest`.
+Runs tests using `vitest`. `pnpm run typecheck` checks all TypeScript files, including the Worker.
 
 ### Format
 
 ```bash
-npm run format
+pnpm run format
 ```
 
 Formats code using `prettier`. **Always run this before committing.**
@@ -55,7 +57,7 @@ The release process is **fully automated** via GitHub Actions.
 
 1.  Push changes to `main`.
 2.  The `.github/workflows/release.yml` workflow triggers.
-3.  It bumps the patch version, builds, and publishes to NPM using OIDC Trusted Publishing.
+3.  It runs the type check and tests, bumps the patch version, builds, and publishes to NPM using OIDC Trusted Publishing.
 4.  It pushes the new tag and `package.json` back to the repo.
 
 ## Conventions
@@ -63,7 +65,7 @@ The release process is **fully automated** via GitHub Actions.
 ### Formatting
 
 - Prettier is the source of truth.
-- Config: `.prettierrc` (single quotes, no semi, etc.).
+- Config: `.prettierrc` (single quotes, semicolons, etc.).
 
 ### Commits
 

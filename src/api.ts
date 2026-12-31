@@ -91,11 +91,6 @@ export class IntervalsClient {
   }
 
   // --- Activities ---
-  async getActivities(oldest: string, newest: string) {
-    const data = await this.get(`/athlete/${this.athleteId}/activities`, { oldest, newest });
-    return z.array(ActivitySchema).parse(data);
-  }
-
   async getActivitiesSummary(oldest: string, newest: string) {
     const data = await this.get(`/athlete/${this.athleteId}/activities`, { oldest, newest });
     return z.array(ActivitySummarySchema).parse(data);
@@ -129,10 +124,22 @@ export class IntervalsClient {
     return z.array(EventSchema).parse(data);
   }
 
+  /**
+   * `start_date_local` is in the athlete's time zone, which may differ from the host's.
+   * An event that is still ahead by the host's clock is accepted without asking for the profile.
+   */
+  private async isPast(startDateLocal: string): Promise<boolean> {
+    if (!(new Date(startDateLocal) < new Date())) return false;
+
+    const { timezone } = await this.getAthleteProfile();
+    if (!timezone) return true;
+    // The Swedish locale formats as "YYYY-MM-DD HH:mm:ss"
+    const now = new Date().toLocaleString('sv-SE', { timeZone: timezone }).replace(' ', 'T');
+    return startDateLocal < now;
+  }
+
   async createEvent(event: z.infer<typeof CreateEventSchema>) {
-    const eventDate = new Date(event.start_date_local);
-    const now = new Date();
-    if (eventDate < now) {
+    if (await this.isPast(event.start_date_local)) {
       throw new Error('Cannot create events in the past.');
     }
 
@@ -141,35 +148,26 @@ export class IntervalsClient {
   }
 
   async updateEvent(id: number, event: z.infer<typeof UpdateEventSchema>) {
-    // 1. Fetch existing event to check date
-    const existingData = await this.get(`/athlete/${this.athleteId}/events/${id}`);
-    const existingEvent = EventSchema.parse(existingData);
-
-    const eventDate = new Date(existingEvent.start_date_local);
-    const now = new Date();
-
-    if (eventDate < now) {
+    const existingEvent = await this.getEvent(id);
+    if (await this.isPast(existingEvent.start_date_local)) {
       throw new Error('Cannot modify past events.');
     }
 
-    // 2. Perform update
     const data = await this.put(`/athlete/${this.athleteId}/events/${id}`, event);
     return EventSchema.parse(data);
   }
 
   async deleteEvent(id: number) {
-    // 1. Fetch existing event to check date
-    const existingData = await this.get(`/athlete/${this.athleteId}/events/${id}`);
-    const existingEvent = EventSchema.parse(existingData);
-
-    const eventDate = new Date(existingEvent.start_date_local);
-    const now = new Date();
-
-    if (eventDate < now) {
+    const existingEvent = await this.getEvent(id);
+    if (await this.isPast(existingEvent.start_date_local)) {
       throw new Error('Cannot delete past events.');
     }
 
     await this.del(`/athlete/${this.athleteId}/events/${id}`);
     return { success: true, id };
+  }
+
+  private async getEvent(id: number) {
+    return EventSchema.parse(await this.get(`/athlete/${this.athleteId}/events/${id}`));
   }
 }

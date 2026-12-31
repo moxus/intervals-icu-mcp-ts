@@ -260,67 +260,83 @@ export const EventSchema = z
 
 // --- Input/Output Schemas for MCP Tools ---
 
-// Filter schemas
+const dateParam = (label: string) =>
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Format must be YYYY-MM-DD')
+    .describe(`${label} (YYYY-MM-DD)`);
+
 export const DateRangeSchema = z.object({
-  oldest: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Format must be YYYY-MM-DD')
-    .optional(),
-  newest: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Format must be YYYY-MM-DD')
-    .optional(),
+  oldest: dateParam('Start date'),
+  newest: dateParam('End date'),
 });
 
-// Create/Update schemas
+const BUILDER_SYNTAX =
+  "MUST follow Intervals.icu builder syntax. For repeating steps (e.g. 5x), insert an empty line before and after the block (e.g. '\\n\\n5x\\n- 3m Z5\\n- 3m Z1\\n\\n').";
+
+// Fields added after 1.0.11, when the tools still dropped them. An unusable value is therefore
+// ignored instead of rejected, so that calls which worked before keep working.
+const addedField = <T extends z.ZodTypeAny>(schema: T, description?: string) => {
+  const field = schema.optional().catch(undefined);
+  return description ? field.describe(description) : field;
+};
+
 export const CreateEventSchema = z.object({
   start_date_local: z
     .string()
     .regex(
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/,
       'Format must be ISO-8601 Local DateTime (YYYY-MM-DDTHH:mm:ss)',
-    ),
-  category: z.string().optional(),
+    )
+    .describe("Start DateTime (ISO-8601 Local, in the athlete's time zone)"),
+  category: z
+    .enum([
+      'WORKOUT',
+      'RACE_A',
+      'RACE_B',
+      'RACE_C',
+      'NOTE',
+      'PLAN',
+      'HOLIDAY',
+      'SICK',
+      'INJURED',
+      'SET_EFTP',
+      'FITNESS_DAYS',
+      'SEASON_START',
+      'TARGET',
+      'SET_FITNESS',
+    ])
+    .optional(),
   name: z.string().optional(),
-  description: z.string().optional(),
-  type: z.string().optional(),
-  moving_time: z.number().int().optional(),
-  distance: z.number().optional(),
-  color: z.string().optional(),
-  indoor: z.boolean().optional(),
-  not_on_fitness_chart: z.boolean().optional(),
-  show_as_note: z.boolean().optional(),
-  url: z.string().optional(),
+  description: z
+    .string()
+    .optional()
+    .describe(
+      `Description/Notes. If category=WORKOUT, this ${BUILDER_SYNTAX} Otherwise, it is free text.`,
+    ),
+  type: z.string().optional().describe('Sport type (Ride, Run, etc.)'),
+  moving_time: addedField(z.number().int(), 'Planned duration in seconds'),
+  distance: addedField(z.number(), 'Planned distance in meters'),
+  color: addedField(z.string()),
+  indoor: addedField(z.boolean()),
+  not_on_fitness_chart: addedField(z.boolean()),
+  show_as_note: addedField(z.boolean()),
 });
 
-export const UpdateEventSchema = z.object({
-  start_date_local: z
-    .string()
-    .regex(
-      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/,
-      'Format must be ISO-8601 Local DateTime (YYYY-MM-DDTHH:mm:ss)',
-    )
-    .optional(),
-  category: z.string().optional(),
-  name: z.string().optional(),
-  description: z.string().optional(),
-  type: z.string().optional(),
-  moving_time: z.number().int().optional(),
-  distance: z.number().optional(),
-  color: z.string().optional(),
-  indoor: z.boolean().optional(),
-  not_on_fitness_chart: z.boolean().optional(),
-  show_as_note: z.boolean().optional(),
-  url: z.string().optional(),
+export const UpdateEventSchema = CreateEventSchema.partial().extend({
+  type: addedField(z.string(), 'Sport type (Ride, Run, etc.)'),
 });
 
 export const CreateWorkoutSchema = z.object({
-  name: z.string(),
-  description: z.string().optional(),
-  folder_id: z.number().int().optional(),
-  type: z.string().optional(),
+  name: z.string().describe('Workout Name'),
+  description: z
+    .string()
+    .optional()
+    .describe(`Workout steps/description text. ${BUILDER_SYNTAX} Use \\n for new lines.`),
+  folder_id: z.number().int().optional().describe('Folder ID to place the workout in'),
+  type: z.string().optional().describe('Sport type (Ride, Run, etc.)'),
   indoor: z.boolean().optional(),
-  distance: z.number().optional(),
-  moving_time: z.number().int().optional(),
-  tags: z.array(z.string()).optional(),
+  distance: addedField(z.number(), 'Planned distance in meters'),
+  moving_time: addedField(z.number().int(), 'Planned duration in seconds'),
+  tags: addedField(z.array(z.string())),
 });

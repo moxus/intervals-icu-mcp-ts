@@ -2,7 +2,7 @@
  * Quick script to inspect raw API responses and analyze field usage.
  * Usage: npx tsx scripts/inspect-fields.ts [oldest] [newest]
  */
-import axios from 'axios';
+import { z } from 'zod';
 
 const athleteId = process.env.INTERVALS_ATHLETE_ID;
 const apiKey = process.env.INTERVALS_API_KEY;
@@ -12,11 +12,6 @@ if (!athleteId || !apiKey) {
   process.exit(1);
 }
 
-const client = axios.create({
-  baseURL: 'https://intervals.icu/api/v1',
-  auth: { username: 'API_KEY', password: apiKey },
-});
-
 const today = new Date();
 const oldest =
   process.argv[2] ?? new Date(today.getTime() - 30 * 86400000).toISOString().slice(0, 10);
@@ -24,11 +19,14 @@ const newest = process.argv[3] ?? today.toISOString().slice(0, 10);
 
 async function analyzeActivities() {
   console.log(`\n=== Activities (${oldest} → ${newest}) ===\n`);
-  const { data } = await client.get(`/athlete/${athleteId}/activities`, {
-    params: { oldest, newest },
-  });
+  const query = new URLSearchParams({ oldest, newest });
+  const response = await fetch(
+    `https://intervals.icu/api/v1/athlete/${athleteId}/activities?${query}`,
+    { headers: { Authorization: `Basic ${btoa(`API_KEY:${apiKey}`)}` } },
+  );
+  if (!response.ok) throw new Error(`Intervals.icu API Error: ${response.status}`);
 
-  const activities = data as Record<string, unknown>[];
+  const activities = z.array(z.record(z.unknown())).parse(await response.json());
   console.log(`Count: ${activities.length}\n`);
 
   if (activities.length === 0) return;

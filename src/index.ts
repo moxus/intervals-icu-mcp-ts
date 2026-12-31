@@ -3,6 +3,7 @@ import { Command } from 'commander';
 import dotenv from 'dotenv';
 import { startServer } from './server.js';
 import { IntervalsClient } from './api.js';
+import packageJson from '../package.json' with { type: 'json' };
 
 dotenv.config({ quiet: true });
 
@@ -11,7 +12,7 @@ const program = new Command();
 program
   .name('intervals-mcp')
   .description('MCP Server for Intervals.icu API')
-  .version(process.env.VERSION || '0.0.0');
+  .version(packageJson.version);
 
 // Helper to check env vars
 function getEnvConfig() {
