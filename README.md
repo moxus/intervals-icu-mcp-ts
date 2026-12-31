@@ -73,6 +73,17 @@ npx @moxus/intervals-mcp verify
 
 If successful, you will see your athlete details. If it fails, check your API key and Athlete ID.
 
+### Cloudflare Worker
+
+The server can also run as a Cloudflare Worker (`pnpm run deploy`) that serves MCP over Streamable HTTP at `/mcp`. Send your credentials as headers with every request:
+
+| Header                   | Value                                 |
+| :----------------------- | :------------------------------------ |
+| `Authorization`          | `Bearer <your Intervals.icu API Key>` |
+| `X-Intervals-Athlete-Id` | Your Intervals.icu Athlete ID         |
+
+Passing them as query parameters (`?athleteId=...&apiKey=...`) still works but is deprecated, because URLs end up in logs and histories.
+
 ## Gemini Installation
 
 The simplest way to install this MCP server for Gemini is using the extension:
