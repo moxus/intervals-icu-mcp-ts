@@ -91,11 +91,6 @@ export class IntervalsClient {
   }
 
   // --- Activities ---
-  async getActivities(oldest: string, newest: string) {
-    const data = await this.get(`/athlete/${this.athleteId}/activities`, { oldest, newest });
-    return z.array(ActivitySchema).parse(data);
-  }
-
   async getActivitiesSummary(oldest: string, newest: string) {
     const data = await this.get(`/athlete/${this.athleteId}/activities`, { oldest, newest });
     return z.array(ActivitySummarySchema).parse(data);
