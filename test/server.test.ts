@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMcpServer } from '../src/server.js';
+import packageJson from '../package.json' with { type: 'json' };
 import { API_KEY, ATHLETE_ID, FakeIntervalsApi } from './fake-api.js';
 
 describe('MCP server', () => {
@@ -22,6 +23,10 @@ describe('MCP server', () => {
     await client.close();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it('should report the package version to clients', () => {
+    expect(client.getServerVersion()?.version).toBe(packageJson.version);
   });
 
   const details = {

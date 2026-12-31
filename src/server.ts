@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { IntervalsClient } from './api.js';
+import packageJson from '../package.json' with { type: 'json' };
 import { removeNulls } from './utils.js';
 import {
   DateRangeSchema,
@@ -24,7 +25,7 @@ const UpdateEventInputSchema = UpdateEventSchema.extend({
 export function createMcpServer(athleteId: string, apiKey: string): McpServer {
   const server = new McpServer({
     name: 'intervals-mcp',
-    version: '1.0.0',
+    version: packageJson.version,
   });
 
   const client = new IntervalsClient(athleteId, apiKey);
