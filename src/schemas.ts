@@ -20,7 +20,10 @@ export const AthleteProfileSchema = z.object({
   profile_medium: nullableString,
 });
 
-// --- Activity (detail view: 111 curated fields, drops 63 internal/noise fields) ---
+// --- Activity (detail view: curated fields, drops internal/noise fields) ---
+
+// Fields added later accept any value, so they cannot make an activity unreadable
+const activityNote = z.unknown().describe('Why Intervals.icu withholds the data, e.g. for Strava');
 const nullableNumberArray = z.array(z.number()).nullable().optional();
 
 export const ActivitySchema = z.object({
@@ -35,6 +38,7 @@ export const ActivitySchema = z.object({
   source: nullableString,
   external_id: nullableString,
   strava_id: nullableString,
+  _note: activityNote,
 
   // Time
   moving_time: nullableInt,
@@ -80,6 +84,18 @@ export const ActivitySchema = z.object({
   average_cadence: nullableNumber,
   average_stride: nullableNumber,
   icu_cadence_z2: nullableNumber,
+
+  // Left/right balance & running dynamics
+  avg_lr_balance: z.unknown(),
+  average_stance_time: z.unknown(),
+  average_stance_time_percent: z.unknown(),
+  average_stance_time_balance: z.unknown(),
+  average_step_length: z.unknown(),
+  average_vertical_oscillation: z.unknown(),
+  average_vertical_ratio: z.unknown(),
+  average_vertical_speed: z.unknown(),
+  average_leg_spring_stiffness: z.unknown(),
+  average_impact_loading_rate: z.unknown(),
 
   // Training load & fitness
   icu_training_load: nullableNumber,
@@ -176,7 +192,7 @@ export const ActivitySchema = z.object({
   attachments: z.array(z.unknown()).nullable().optional(),
 });
 
-// Summary schema for list_activities (token-efficient: 18 key fields vs 111 in detail view)
+// Summary schema for list_activities (token-efficient: only key fields)
 export const ActivitySummarySchema = z.object({
   id: z.string(),
   start_date_local: z.string(),
@@ -196,6 +212,7 @@ export const ActivitySummarySchema = z.object({
   commute: nullableBoolean,
   paired_event_id: nullableInt,
   source: nullableString,
+  _note: activityNote,
 });
 
 // --- Wellness ---
@@ -325,7 +342,7 @@ export const CreateEventSchema = z.object({
 
 export const UpdateEventSchema = CreateEventSchema.partial().extend({
   type: addedField(z.string(), 'Sport type (Ride, Run, etc.)'),
-});
+  });
 
 export const CreateWorkoutSchema = z.object({
   name: z.string().describe('Workout Name'),

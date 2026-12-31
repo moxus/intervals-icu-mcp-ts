@@ -158,17 +158,30 @@ describe('IntervalsClient', () => {
       await expect(client.getActivity('act2')).rejects.toThrow('start_date_local');
     });
 
-    it('should pass through extra fields on full ActivitySchema', () => {
-      const dataWithExtras = {
+    it('should keep measurements and drop internal fields in the activity details', () => {
+      const measured = {
         id: 'act1',
         start_date_local: '2023-01-01T10:00:00',
-        type: 'Ride',
-        moving_time: 3600,
         icu_training_load: 99,
+        avg_lr_balance: 49.5,
+        average_stance_time: 240,
       };
-      const parsed = ActivitySchema.parse(dataWithExtras);
-      expect(parsed).toHaveProperty('icu_training_load', 99);
-      expect(parsed.id).toBe('act1');
+      const parsed = ActivitySchema.parse({ ...measured, skyline_chart_bytes: 'abc' });
+      expect(parsed).toEqual(measured);
+    });
+
+    it('should say why the data of an activity is withheld', async () => {
+      const stub = {
+        id: 'act1',
+        start_date_local: '2023-01-01T10:00:00',
+        source: 'STRAVA',
+        _note: 'STRAVA activities are not available via the API',
+      };
+      api.activities = [stub];
+      await expect(client.getActivity('act1')).resolves.toEqual(stub);
+      await expect(client.getActivitiesSummary('2023-01-01', '2023-01-31')).resolves.toEqual([
+        stub,
+      ]);
     });
 
     it('should return only summary fields from ActivitySummarySchema', () => {
