@@ -67,6 +67,39 @@ describe('IntervalsClient', () => {
     });
   });
 
+  // The clock is 12:30 UTC, so 06:00 has passed for a host in UTC or east of it,
+  // but not for an athlete in Los Angeles, where it is 05:30.
+  describe('Athlete time zone', () => {
+    const laterToday = '2026-07-01T06:00:00';
+
+    it('should accept events later the same day for the athlete', async () => {
+      api.timezone = 'America/Los_Angeles';
+      const { id } = await client.createEvent({ start_date_local: laterToday });
+      await client.updateEvent(id!, { name: 'x' });
+      await client.deleteEvent(id!);
+      expect(api.events.size).toBe(0);
+    });
+
+    it.each([
+      ['America/Los_Angeles', '2026-07-01T05:00:00'],
+      [null, '2026-07-01T00:00:00'],
+    ])('should reject events that have passed (%s)', async (timezone, start_date_local) => {
+      api.timezone = timezone;
+      api.events.set(1, { id: 1, start_date_local });
+      await expect(client.createEvent({ start_date_local })).rejects.toThrow('past');
+      await expect(client.updateEvent(1, { name: 'x' })).rejects.toThrow('past');
+      await expect(client.deleteEvent(1)).rejects.toThrow('past');
+      expect([...api.events.values()]).toEqual([{ id: 1, start_date_local }]);
+    });
+
+    it('should not need the athlete profile for events that are clearly ahead', async () => {
+      api.timezone = null;
+      const { id } = await client.createEvent({ start_date_local: '2026-07-03T09:00:00' });
+      await client.updateEvent(id!, { start_date_local: '2026-07-01T00:00:00' });
+      expect(api.events.get(id!)).toMatchObject({ start_date_local: '2026-07-01T00:00:00' });
+    });
+  });
+
   describe('Requests', () => {
     it('should report the HTTP status and API message when a request is rejected', async () => {
       const unauthorized = new IntervalsClient(ATHLETE_ID, 'wrong-key');
