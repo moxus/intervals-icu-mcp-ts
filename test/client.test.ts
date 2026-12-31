@@ -1,132 +1,112 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { IntervalsClient } from '../src/api.js';
-import { ActivitySchema, ActivitySummarySchema, EventSchema } from '../src/schemas.js';
-
-// Mock fetch
-const mockFetch = vi.fn();
-vi.stubGlobal('fetch', mockFetch);
-
-function jsonResponse(data: any, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
+import { ActivitySchema, ActivitySummarySchema } from '../src/schemas.js';
+import { API_KEY, ATHLETE_ID, FakeIntervalsApi } from './fake-api.js';
 
 describe('IntervalsClient', () => {
+  let api: FakeIntervalsApi;
   let client: IntervalsClient;
-  const mockAthleteId = 'test-athlete';
-  const mockApiKey = 'test-key';
 
   beforeEach(() => {
-    vi.clearAllMocks();
-    client = new IntervalsClient(mockAthleteId, mockApiKey);
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-07-01T12:30:00Z') });
+    api = new FakeIntervalsApi();
+    api.install();
+    client = new IntervalsClient(ATHLETE_ID, API_KEY);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   describe('Safety Guards (Past Events)', () => {
-    const pastDate = new Date();
-    pastDate.setDate(pastDate.getDate() - 2); // 2 days ago
-    const pastDateStr = pastDate.toISOString().split('.')[0]; // ISO-like
-
-    const futureDate = new Date();
-    futureDate.setDate(futureDate.getDate() + 2); // 2 days in future
-    const futureDateStr = futureDate.toISOString().split('.')[0];
+    const past = '2026-06-29T09:00:00';
+    const future = '2026-07-03T09:00:00';
 
     it('should throw error when creating an event in the past', async () => {
-      const pastEvent = {
-        start_date_local: pastDateStr,
-        name: 'Past Workout',
-      };
-
-      await expect(client.createEvent(pastEvent)).rejects.toThrow(
-        'Cannot create events in the past',
-      );
-      expect(mockFetch).not.toHaveBeenCalled();
+      await expect(
+        client.createEvent({ start_date_local: past, name: 'Past Workout' }),
+      ).rejects.toThrow('Cannot create events in the past');
+      expect(api.events.size).toBe(0);
     });
 
-    it('should allow creating an event in the future', async () => {
-      const futureEvent = {
-        start_date_local: futureDateStr,
-        name: 'Future Workout',
-      };
-      const mockResponse = { id: 123, ...futureEvent };
-      mockFetch.mockResolvedValue(jsonResponse(mockResponse));
-
-      const result = await client.createEvent(futureEvent);
-      expect(result).toBeDefined();
-      expect(mockFetch).toHaveBeenCalled();
+    it('should create an event in the future', async () => {
+      const event = { start_date_local: future, name: 'Future Workout' };
+      const result = await client.createEvent(event);
+      expect(result).toMatchObject(event);
+      expect([...api.events.values()]).toEqual([{ ...event, id: result.id }]);
     });
 
     it('should throw error when updating a past event', async () => {
-      // Mock fetching the existing event first
-      const existingPastEvent = {
-        id: 1,
-        start_date_local: pastDateStr,
-        name: 'Old Workout',
-      };
-      mockFetch.mockResolvedValue(jsonResponse(existingPastEvent));
-
+      const event = { id: 1, start_date_local: past, name: 'Old Workout' };
+      api.events.set(1, event);
       await expect(client.updateEvent(1, { name: 'New Name' })).rejects.toThrow(
         'Cannot modify past events',
       );
-      // Only the GET to fetch the existing event should have been called
-      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(api.events.get(1)).toEqual(event);
     });
 
-    it('should allow updating a future event', async () => {
-      // Mock fetching the existing event first
-      const existingFutureEvent = {
-        id: 2,
-        start_date_local: futureDateStr,
-        name: 'Future Workout',
-      };
-      mockFetch
-        .mockResolvedValueOnce(jsonResponse(existingFutureEvent)) // GET
-        .mockResolvedValueOnce(jsonResponse({ ...existingFutureEvent, name: 'Updated Name' })); // PUT
-
+    it('should update only the given fields of a future event', async () => {
+      api.events.set(2, { id: 2, start_date_local: future, name: 'Old Name' });
       const result = await client.updateEvent(2, { name: 'Updated Name' });
-      expect(result.name).toBe('Updated Name');
-      expect(mockFetch).toHaveBeenCalledTimes(2);
+      const expected = { id: 2, start_date_local: future, name: 'Updated Name' };
+      expect(result).toEqual(expected);
+      expect(api.events.get(2)).toEqual(expected);
     });
 
     it('should throw error when deleting a past event', async () => {
-      const existingPastEvent = {
-        id: 1,
-        start_date_local: pastDateStr,
-        name: 'Old Workout',
-      };
-      mockFetch.mockResolvedValue(jsonResponse(existingPastEvent));
-
+      api.events.set(1, { id: 1, start_date_local: past });
       await expect(client.deleteEvent(1)).rejects.toThrow('Cannot delete past events');
-      // Only the GET to fetch the existing event should have been called
-      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(api.events.has(1)).toBe(true);
+    });
+
+    it('should delete a future event', async () => {
+      api.events.set(2, { id: 2, start_date_local: future });
+      await expect(client.deleteEvent(2)).resolves.toEqual({ success: true, id: 2 });
+      expect(api.events.size).toBe(0);
+    });
+  });
+
+  describe('Requests', () => {
+    it('should report the HTTP status and API message when a request is rejected', async () => {
+      const unauthorized = new IntervalsClient(ATHLETE_ID, 'wrong-key');
+      await expect(unauthorized.getAthleteProfile()).rejects.toThrow(
+        'Intervals.icu API Error: 401 - Invalid credentials',
+      );
+    });
+
+    it('should create a workout in the library', async () => {
+      const workout = { name: 'Intervals', description: '- 15m Z2', type: 'Ride' };
+      await expect(client.createWorkout(workout)).resolves.toMatchObject(workout);
+      await expect(client.getWorkouts()).resolves.toMatchObject([workout]);
+    });
+
+    it('should return wellness and events within the date range', async () => {
+      api.wellness = [{ id: '2026-06-01' }, { id: '2026-06-15' }];
+      api.events.set(1, { id: 1, start_date_local: '2026-06-15T00:00:00' });
+      api.events.set(2, { id: 2, start_date_local: '2026-07-15T00:00:00' });
+      const wellness = await client.getWellness('2026-06-10', '2026-06-30');
+      const events = await client.getEvents('2026-06-10', '2026-06-30');
+      expect(wellness.map((w) => w.id)).toEqual(['2026-06-15']);
+      expect(events.map((e) => e.id)).toEqual([1]);
     });
   });
 
   describe('Zod Validation Integration', () => {
-    it('should validate Activity data correctly', async () => {
-      const validActivity = {
+    it('should return a valid activity', async () => {
+      const activity = {
         id: 'act1',
         start_date_local: '2023-01-01T10:00:00',
         type: 'Ride',
         moving_time: 3600,
       };
-      mockFetch.mockResolvedValue(jsonResponse(validActivity));
-
-      const result = await client.getActivity('act1');
-      expect(result).toEqual(validActivity);
+      api.activities = [activity];
+      await expect(client.getActivity('act1')).resolves.toEqual(activity);
     });
 
     it('should throw error on invalid data shape', async () => {
-      const invalidActivity = {
-        id: 'act2',
-        // Missing start_date_local and type
-        moving_time: 'not a number',
-      };
-      mockFetch.mockResolvedValue(jsonResponse(invalidActivity));
-
-      // The client.getActivity calls ActivitySchema.parse, which should throw ZodError
-      await expect(client.getActivity('act2')).rejects.toThrow();
+      api.activities = [{ id: 'act2', moving_time: 'not a number' }];
+      await expect(client.getActivity('act2')).rejects.toThrow('start_date_local');
     });
 
     it('should pass through extra fields on full ActivitySchema', () => {
@@ -194,43 +174,21 @@ describe('IntervalsClient', () => {
       expect(parsed).not.toHaveProperty('skyline_chart_bytes');
     });
 
-    it('should return summaries from getActivitiesSummary', async () => {
-      const activitiesWithExtras = [
+    it('should return summaries within the date range', async () => {
+      const activity = { type: 'Ride', icu_training_load: 88, source: 'STRAVA' };
+      api.activities = [
+        { ...activity, id: 'before', start_date_local: '2022-12-31T10:00:00' },
         {
+          ...activity,
           id: 'act1',
           start_date_local: '2023-01-01T10:00:00',
-          name: 'Morning Ride',
-          type: 'Ride',
-          distance: 50000,
-          moving_time: 3600,
-          elapsed_time: 4000,
-          total_elevation_gain: 500,
-          average_heartrate: 145,
-          max_heartrate: 175,
-          average_speed: 7.5,
-          icu_training_load: 88,
-          icu_atl: 55.2,
-          icu_ctl: 42.1,
-          calories: 900,
-          commute: false,
-          paired_event_id: null,
-          source: 'STRAVA',
-          // Extra fields that should be stripped:
           average_watts: 200,
           skyline_chart_bytes: 'abc',
-          icu_zone_times: [],
         },
       ];
-      mockFetch.mockResolvedValue(jsonResponse(activitiesWithExtras));
-
-      const result = await client.getActivitiesSummary('2023-01-01', '2023-01-31');
-      expect(result).toHaveLength(1);
-      expect(result![0]).not.toHaveProperty('average_watts');
-      expect(result![0]).not.toHaveProperty('skyline_chart_bytes');
-      expect(result![0]).not.toHaveProperty('icu_zone_times');
-      expect(result![0].id).toBe('act1');
-      expect(result![0].icu_training_load).toBe(88);
-      expect(result![0].source).toBe('STRAVA');
+      await expect(client.getActivitiesSummary('2023-01-01', '2023-01-31')).resolves.toEqual([
+        { ...activity, id: 'act1', start_date_local: '2023-01-01T10:00:00' },
+      ]);
     });
   });
 });
