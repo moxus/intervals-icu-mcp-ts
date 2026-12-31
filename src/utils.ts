@@ -3,7 +3,7 @@
  * - null -> undefined (so JSON.stringify removes the key from objects)
  * - Objects -> recursively processed
  * - Arrays -> recursively processed (elements becoming undefined appear as null in JSON)
- * - Primitives / Dates -> preserved
+ * - Primitives -> preserved
  */
 export function removeNulls(obj: any): any {
   if (obj === null) {
@@ -11,10 +11,6 @@ export function removeNulls(obj: any): any {
   }
 
   if (typeof obj !== 'object') {
-    return obj;
-  }
-
-  if (obj instanceof Date) {
     return obj;
   }
 

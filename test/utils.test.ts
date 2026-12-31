@@ -36,14 +36,6 @@ describe('removeNulls', () => {
     expect(json).toBe('[null,{"b":1}]');
   });
 
-  it('should preserve Dates', () => {
-    const d = new Date('2023-01-01');
-    const input = { date: d, val: null };
-    const output = removeNulls(input);
-    expect(output).toEqual({ date: d });
-    expect(output.date).toBeInstanceOf(Date);
-  });
-
   it('should return undefined for top-level null', () => {
     expect(removeNulls(null)).toBeUndefined();
   });
