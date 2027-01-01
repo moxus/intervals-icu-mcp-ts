@@ -2,3 +2,7 @@ name = "intervals-mcp"
 main = "src/worker.ts"
 compatibility_date = "2025-04-01"
 compatibility_flags = ["nodejs_compat"]
+
+# Cloudflare redacts the apiKey query parameter and the Authorization header in these logs
+[observability.logs]
+enabled = true
